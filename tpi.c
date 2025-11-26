@@ -68,6 +68,7 @@ int main(void)
 	return 1;
   
   curl_easy_setopt(curl, CURLOPT_URL, url);
+  curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L); 
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L); 
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cb);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&chunk);
@@ -78,7 +79,7 @@ int main(void)
 		
 	if (res != CURLE_OK)
 	{
-	  printf("Error Código: %d\n", res);
+	  printf("Error CÃ³digo: %d\n", res);
 	  return 1;
 	}
 	printf("%s\n", chunk.response);
@@ -153,7 +154,7 @@ void enviar_msj(json_data json, char *token){
   CURL *curl = curl_easy_init();
   if (!curl)
   {
-	printf("No pudo realizar la conexión! ");
+	printf("No pudo realizar la conexiÃ³n! ");
 	return;
   }
   struct memory chunk = {0};
@@ -197,11 +198,11 @@ char* extraer_cadena(const char *fuente, const char *referencia){
   char *fin = strchr(texto, '"');
   if (!fin)
 	return NULL;
-  int tamaño = fin - texto;
+  int tamaÃ±o = fin - texto;
 	
-  char *cadena = malloc(tamaño + 1);
-  strncpy(cadena, texto, tamaño);
-  cadena[tamaño] = '\0';
+  char *cadena = malloc(tamaÃ±o + 1);
+  strncpy(cadena, texto, tamaÃ±o);
+  cadena[tamaÃ±o] = '\0';
 	
   return cadena;
 }
@@ -212,5 +213,6 @@ uint64_t extraer_numero(const char *texto, const char *referencia){
   if (!cadena)
 	return 0;
   cadena += strlen(referencia);
+
   return strtoull(cadena, NULL, 10);
 }
