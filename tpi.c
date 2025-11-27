@@ -8,6 +8,7 @@
 
 #define TAM_URL 256
 #define TAM_MSJ 128
+#define TAM_TOK 64
 
 typedef struct {
 	uint64_t update_id;
@@ -39,21 +40,18 @@ static size_t cb(char *data, size_t size, size_t nmemb, void *clientp)
 
   return realsize;
 }
-
 char* extraer_cadena(const char* , const char* );
 uint64_t extraer_numero(const char* , const char* );
 
 void cargar_token(char *, char *);
-void enviar_msj(json_data, char*);
-void registro_msj(json_data);
-
-json_data extraer_json(char *);
-
+void generar_respuesta(json_data, char*);
+void log_msj(json_data);
+void extraer_json(char *, json_data *);
 
 int main(void)
 {
 
-  char token[TAM_MSJ];
+  char token[TAM_TOK];
   cargar_token("token.txt", token);
   
   char url[TAM_URL];
@@ -72,76 +70,56 @@ int main(void)
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L); 
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, cb);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&chunk);
-
+ 
+  
   while(1){
-		
+	
 	res = curl_easy_perform(curl);
-		
-	if (res != CURLE_OK)
+	
+	if (res != 0)
 	{
-	  printf("Error CÃ³digo: %d\n", res);
+	  printf("Error: Código %d.\n", res);
 	  return 1;
 	}
-	printf("%s\n", chunk.response);
+	
+	if (strstr(chunk.response, "\"ok\":false")) {
+		printf("Error: Token inválido o acceso denegado.\n");
+		return 1;
+	}
+	else if (strstr(chunk.response, "\"message\"")){
+	
+	  extraer_json(chunk.response, &paquete);
+	  printf("RECIBIDO. Mensaje: %s\n", paquete.mensaje);
 	  
-	if (strstr(chunk.response, "\"message\"")){
-
-	  paquete = extraer_json(chunk.response);
-	  registro_msj(paquete);
-	  enviar_msj(paquete, token);
-		
+	  log_msj(paquete);
+	  generar_respuesta(paquete, token);
+	  
+	  paquete.update_id ++;
+	  snprintf(url, sizeof(url), "https://api.telegram.org/bot%s/getUpdates?offset=%llu", token, paquete.update_id);
+	  curl_easy_setopt(curl, CURLOPT_URL, url);
+	  
 	  free(paquete.usuario);
 	  free(paquete.mensaje);
 	}
-	  
-	snprintf(url, sizeof(url), "https://api.telegram.org/bot%s/getUpdates?offset=%llu", token, (paquete.update_id) + 1);
-	curl_easy_setopt(curl, CURLOPT_URL, url);
-	  
 	free(chunk.response);
 	chunk.response = NULL;
 	chunk.size = 0; 
-	  
+	
 	sleep(2);
   }
   return 0;
 }
-
-
-void cargar_token(char *nombre_archivo, char *token){
-  FILE *stream = fopen(nombre_archivo, "r");
-
-  if (stream == NULL){
-	printf("No se pudo abrir el archivo!");
-	exit(1);
-  }
-  fscanf(stream, "%s", token);
-  fclose(stream);
-
-}
-
-json_data extraer_json(char *response){
-  json_data json;
-  json.update_id = extraer_numero(response, "\"update_id\":");
-
-  char *chat_seccion = strstr(response, "\"chat\":");
-  json.chat_id = extraer_numero(chat_seccion, "\"id\":");
-  json.usuario = extraer_cadena(chat_seccion, "\"first_name\":\"");
-  json.fecha = extraer_numero(chat_seccion, "\"date\":");
-  json.mensaje = extraer_cadena(chat_seccion, "\"text\":\"");
 	
-  return json;
-}
-	
-void enviar_msj(json_data json, char *token){
+void generar_respuesta(json_data json, char *token){
 	
   char url[TAM_URL];
   char respuesta[TAM_MSJ];
   
-  if (!strcmp(json.mensaje, "hola"))
+  if (strstr(json.mensaje, "hola"))
   {
 	snprintf(respuesta, sizeof(respuesta), "Hola,%%20%s",  json.usuario);
   }
-  else if(!strcmp(json.mensaje, "chau"))
+  else if(strstr(json.mensaje, "chau"))
   {
 	strcpy(respuesta, "chau%20pibe");
   }
@@ -154,10 +132,11 @@ void enviar_msj(json_data json, char *token){
   CURL *curl = curl_easy_init();
   if (!curl)
   {
-	printf("No pudo realizar la conexiÃ³n! ");
+	printf("No pudo realizar la conexión! ");
 	return;
   }
   struct memory chunk = {0};
+  json_data paquete = {0};
   curl_easy_setopt(curl, CURLOPT_URL, url);
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L); 
   curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L); 
@@ -167,52 +146,78 @@ void enviar_msj(json_data json, char *token){
   res = curl_easy_perform(curl);
   if (res == CURLE_OK) 
   {
-	json_data paquete = extraer_json(chunk.response);
-	registro_msj(paquete);
+	extraer_json(chunk.response, &paquete);
+	log_msj(paquete);
+	printf("ENVIADO. Mensaje: %s\n", paquete.mensaje);
+	
+	free(paquete.usuario);
+	free(paquete.mensaje);
   }
-
-  free(paquete.usuario);
-  free(paquete.mensaje);
   curl_easy_cleanup(curl);
 }
 
-void registro_msj(json_data json){
-	
+void extraer_json(char *response, json_data *json){
+	  
+	if (json->update_id == 0)
+		json->update_id = extraer_numero(response, "\"update_id\":");
+	  
+	char *chat_seccion = strstr(response, "\"chat\":");
+	if (chat_seccion == NULL)
+		exit(1);
+	json->chat_id = extraer_numero(chat_seccion, "\"id\":");
+	json->usuario = extraer_cadena(chat_seccion, "\"first_name\":\"");
+	json->fecha = extraer_numero(chat_seccion, "\"date\":");
+	json->mensaje = extraer_cadena(chat_seccion, "\"text\":\"");
+	  
+	return;
+  }
+  
+void cargar_token(char *nombre_archivo, char *token){
+	FILE *stream = fopen(nombre_archivo, "r");
+	  
+	if (stream == NULL){
+		printf("No se pudo abrir el archivo!\n");
+		exit(1);
+	}
+	fscanf(stream, "%s", token);
+	fclose(stream);
+  }
+
+void log_msj(json_data json){
   FILE* stream = fopen("Registro_bot.txt", "a+");
 	
   if (stream == NULL)
   {
-	printf("ERROR al crear el registro.");
+	printf("ERROR al crear el registro.\n");
 	exit(1);
   }
   fprintf(stream, "Hora: %llu, %s, %s\n", json.fecha, json.usuario, json.mensaje);
   fclose(stream);
 }
 	
-char* extraer_cadena(const char *fuente, const char *referencia){
+char* extraer_cadena(const char *msj, const char *referencia){
 	
-  char *texto = strstr(fuente, referencia);
+  char *texto = strstr(msj, referencia);
   if (!texto)
 	return NULL;
   texto += strlen(referencia);
   char *fin = strchr(texto, '"');
   if (!fin)
 	return NULL;
-  int tamaÃ±o = fin - texto;
+  int tamaño = fin - texto;
 	
-  char *cadena = malloc(tamaÃ±o + 1);
-  strncpy(cadena, texto, tamaÃ±o);
-  cadena[tamaÃ±o] = '\0';
+  char *cadena = malloc(tamaño + 1);
+  strncpy(cadena, texto, tamaño);
+  cadena[tamaño] = '\0';
 	
   return cadena;
 }
 
-uint64_t extraer_numero(const char *texto, const char *referencia){
+uint64_t extraer_numero(const char *msj, const char *referencia){
 
-  char* cadena = strstr(texto, referencia);
+  char* cadena = strstr(msj, referencia);
   if (!cadena)
 	return 0;
   cadena += strlen(referencia);
-
   return strtoull(cadena, NULL, 10);
 }
